@@ -8,22 +8,113 @@
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'Inter', sans-serif; }
+    html, body {
+      font-family: 'Inter', sans-serif;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden; /* Mencegah tinggi memanjang keluar iframe */
+      background-color: transparent;
+    }
+    /* Custom scrollbar halus di dalam area hasil */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
   </style>
+</head>
+<body class="text-slate-900 h-screen flex flex-col">
+  <!-- Kontainer Utama Full-Height Terkunci (Cocok untuk Embed Iframe) -->
+  <div class="w-full h-full max-w-5xl mx-auto bg-white sm:rounded-2xl sm:border sm:border-slate-200 sm:shadow-sm flex flex-col overflow-hidden">
+    
+    <!-- Header Menyatu dengan Tema UMM (Merah Maroon & Emas/Putih) -->
+    <header class="bg-gradient-to-r from-[#8b1515] via-[#9e1b1b] to-[#7a1111] text-white px-4 py-4 sm:px-6 sm:py-5 shrink-0 border-b-2 border-amber-400">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-2 mb-1">
+            <span class="inline-block text-[10px] sm:text-xs font-semibold uppercase tracking-wider bg-white/15 border border-white/25 px-2.5 py-0.5 rounded-full">
+              Rekap Kehadiran 12 Sesi
+            </span>
+            <span class="text-[11px] sm:text-xs text-amber-200 font-medium italic">
+              "Cerdas Mencerahkan"
+            </span>
+          </div>
+          <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight leading-tight">
+            PENCERAH <span class="font-normal text-red-100 text-sm sm:text-base block sm:inline">— Pengajian Cendekiawan dan Ruhani Mahasiswa</span>
+          </h1>
+        </div>
+      </div>
+    </header>
+
+    <!-- Area Pencarian Tetap (Fixed Top di Dalam Frame) -->
+    <section class="bg-slate-50/90 border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4 shrink-0">
+      <label for="searchInput" class="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+        Cari Berdasarkan NIM Lengkap atau Potongan Nama
+      </label>
+      <div class="relative">
+        <input
+          id="searchInput"
+          type="text"
+          autocomplete="off"
+          placeholder="Ketik NIM lengkap atau nama (misal: 202510110110002 atau Gina)..."
+          class="w-full pl-3.5 pr-9 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#9e1b1b] focus:border-[#9e1b1b] text-sm sm:text-base transition"
+        />
+        <button
+          id="clearSearchBtn"
+          type="button"
+          onclick="window.clearSearch()"
+          title="Hapus pencarian"
+          class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-600 text-xs font-bold flex items-center justify-center cursor-pointer"
+        >
+          ✕
+        </button>
+      </div>
+      <p id="portalSubtitleText" class="text-[11px] sm:text-xs text-slate-500 mt-1.5 leading-snug">
+        Kehadiran dihitung jika tercatat <strong>ZOOM</strong> atau <strong>YouTube</strong>. Minimal <strong>8 sesi</strong> untuk peserta (atau otomatis untuk <strong>Pengelola / Panitia</strong>) untuk mengunduh sertifikat A4 Landscape.
+      </p>
+    </section>
+
+    <!-- Area Hasil Pencarian dengan Scroll Internal (Tinggi Konsisten, Tidak Terpotong) -->
+    <main id="results" class="flex-1 overflow-y-auto custom-scroll px-4 py-4 sm:px-6 sm:py-5 space-y-3.5 bg-white">
+      <div class="h-full min-h-[180px] flex flex-col items-center justify-center text-center px-4 py-6 border border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
+        <p class="text-slate-600 text-xs sm:text-sm font-medium">
+          Ketik NIM lengkap atau beberapa karakter nama pada kolom di atas untuk menampilkan rekapan 12 sesi.
+        </p>
+        <p class="text-slate-400 text-[11px] mt-1">
+          Hasil pencarian dapat digulir (scroll) langsung di dalam area ini.
+        </p>
+      </div>
+    </main>
+
+  </div>
+
+  <!-- Message Box Pengganti alert() -->
+  <div id="toastBox" class="hidden fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-sm bg-slate-900 text-white text-xs sm:text-sm px-4 py-3 rounded-xl shadow-lg z-50 text-center sm:text-left"></div>
+
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import {
       getFirestore, collection, query, where, getDocs, doc, getDoc, limit
-    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-    // GANTI DENGAN KONFIGURASI FIREBASE KAMU
+    // GANTI DENGAN KONFIGURASI FIREBASE PROJECT KAMU
     const FIREBASE_CONFIG = {
-       apiKey: "AIzaSyALOhnbLh1kaqF2yCiaRoYum_cJr-xn1hc",
-       authDomain: "pencerah-2026.firebaseapp.com",
-       projectId: "pencerah-2026",
-       storageBucket: "pencerah-2026.firebasestorage.app",
-       messagingSenderId: "1013970991038",
-       appId: "1:1013970991038:web:ee2428439282817c4febef",
+      apiKey: "AIzaSyALOhnbLh1kaqF2yCiaRoYum_cJr-xn1hc",
+      authDomain: "pencerah-2026.firebaseapp.com",
+      projectId: "pencerah-2026",
+      storageBucket: "pencerah-2026.firebasestorage.app",
+      messagingSenderId: "1013970991038",
+      appId: "1:1013970991038:web:ee2428439282817c4febef",
     };
 
     const app = initializeApp(FIREBASE_CONFIG);
@@ -31,7 +122,7 @@
 
     const DEFAULT_SETTINGS = {
       judulKegiatan: "PENCERAH — Pengajian Cendekiawan dan Ruhani Mahasiswa",
-      subjudulPortal: "Masukkan Nomor Induk Mahasiswa (NIM) atau beberapa karakter nama Anda di bawah ini untuk mengecek status kelayakan, melihat rekap kehadiran 12 sesi, dan mengunduh sertifikat resmi A4 Landscape.",
+      subjudulPortal: "",
       templateUrl: "",
       fontNama: "Cinzel",
       customFontUrl: "",
@@ -47,6 +138,14 @@
     let cachedMahasiswa = null;
     let searchTimer = null;
 
+    function showToast(msg) {
+      const box = document.getElementById("toastBox");
+      box.textContent = msg;
+      box.classList.remove("hidden");
+      clearTimeout(box._timer);
+      box._timer = setTimeout(() => box.classList.add("hidden"), 3500);
+    }
+
     async function loadCertSettings() {
       try {
         const snap = await getDoc(doc(db, "settings", "certificate"));
@@ -54,7 +153,7 @@
           certSettings = { ...DEFAULT_SETTINGS, ...snap.data() };
         }
       } catch (err) {
-        console.warn("Gagal memuat pengaturan sertifikat, pakai default:", err);
+        console.warn("Menggunakan pengaturan sertifikat default:", err);
       }
 
       const subEl = document.getElementById("portalSubtitleText");
@@ -92,24 +191,49 @@
 
     async function getAllCached() {
       if (cachedMahasiswa) return cachedMahasiswa;
-      const q = query(collection(db, "mahasiswa"), limit(1000));
+      const q = query(collection(db, "mahasiswa"), limit(1500));
       const snap = await getDocs(q);
       cachedMahasiswa = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       return cachedMahasiswa;
     }
 
+    window.clearSearch = function() {
+      const input = document.getElementById("searchInput");
+      input.value = "";
+      document.getElementById("clearSearchBtn").classList.add("hidden");
+      cariMahasiswa("");
+      input.focus();
+    };
+
     async function cariMahasiswa(keyword) {
       const term = keyword.trim();
       const resultsEl = document.getElementById("results");
+      const clearBtn = document.getElementById("clearSearchBtn");
+      clearBtn.classList.toggle("hidden", !term);
+
       if (!term) {
-        resultsEl.innerHTML = `<p class="text-center text-slate-500 py-8">Ketik NIM lengkap atau potongan nama untuk melihat rekap 12 sesi.</p>`;
+        resultsEl.innerHTML = `
+          <div class="h-full min-h-[180px] flex flex-col items-center justify-center text-center px-4 py-6 border border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
+            <p class="text-slate-600 text-xs sm:text-sm font-medium">
+              Ketik NIM lengkap atau beberapa karakter nama pada kolom di atas untuk menampilkan rekapan 12 sesi.
+            </p>
+            <p class="text-slate-400 text-[11px] mt-1">
+              Hasil pencarian dapat digulir (scroll) langsung di dalam area ini.
+            </p>
+          </div>
+        `;
         return;
       }
 
-      resultsEl.innerHTML = `<p class="text-center text-emerald-700 py-8">Mencari data...</p>`;
+      resultsEl.innerHTML = `
+        <div class="h-full min-h-[160px] flex items-center justify-center text-[#9e1b1b] text-xs sm:text-sm font-medium">
+          Mencari data...
+        </div>
+      `;
 
       try {
         let matched = [];
+        // Jika NIM lengkap (angka >= 6 digit), ambil dokumen langsung (1 read)
         if (/^\d{6,}$/.test(term)) {
           const directSnap = await getDoc(doc(db, "mahasiswa", term));
           if (directSnap.exists()) {
@@ -140,80 +264,8 @@
         renderResults(matched);
       } catch (err) {
         console.error(err);
-        resultsEl.innerHTML = `<div class="bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl">Terjadi kesalahan saat mengambil data dari Firestore.</div>`;
+        resultsEl.innerHTML = `<div class="bg-rose-50 border border-rose-200 text-rose-700 p-4 rounded-xl text-xs sm:text-sm">Gagal memuat data dari database. Pastikan konfigurasi Firebase sudah benar.</div>`;
       }
-    }
-
-    function renderResults(items) {
-      const resultsEl = document.getElementById("results");
-      if (!items.length) {
-        resultsEl.innerHTML = `<div class="bg-amber-50 border border-amber-200 text-amber-800 p-5 rounded-xl text-center">Data tidak ditemukan. Periksa kembali NIM atau ejaan nama.</div>`;
-        return;
-      }
-
-      resultsEl.innerHTML = items.map(m => {
-        const { sesi, hadirCount, pengelola, eligible } = hitungRekap(m);
-        const peranLabel = m.peran || "Peserta";
-        const statusBadge = eligible
-          ? `<span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Berhak Sertifikat (${pengelola ? "Pengelola/Panitia" : hadirCount + "/12 Sesi"})</span>`
-          : `<span class="px-3 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">Belum Memenuhi Syarat (${hadirCount}/12 Sesi, min. 8)</span>`;
-
-        const sesiGrid = sesi.map(s => {
-          const badgeClass = s.hadir
-            ? "bg-emerald-50 border-emerald-300 text-emerald-900"
-            : "bg-slate-50 border-slate-200 text-slate-400";
-          return `
-            <div class="border ${badgeClass} rounded-lg p-2.5 text-center">
-              <div class="text-[11px] font-medium opacity-75">SESI ${s.sesi}</div>
-              <div class="text-xs font-bold mt-0.5">${escapeHtml(s.nilai)}</div>
-            </div>
-          `;
-        }).join("");
-
-        const actionArea = eligible
-          ? `
-            <div class="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-slate-100">
-              <button onclick="window.downloadCert('${m.id}', 'png')" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition cursor-pointer">
-                Download PNG (A4)
-              </button>
-              <button onclick="window.downloadCert('${m.id}', 'pdf')" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium transition cursor-pointer">
-                Download PDF (A4)
-              </button>
-            </div>
-          `
-          : `
-            <div class="mt-4 pt-4 border-t border-slate-100 text-xs text-slate-500">
-              Tombol unduh sertifikat aktif otomatis jika kehadiran peserta minimal <strong>8 dari 12 sesi</strong> (atau berstatus Pengelola/Panitia).
-            </div>
-          `;
-
-        return `
-          <article class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6">
-            <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
-              <div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <h2 class="text-lg font-bold text-slate-900">${escapeHtml(m.nama || "-")}</h2>
-                  <span class="text-xs px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">${escapeHtml(peranLabel)}</span>
-                </div>
-                <p class="text-sm text-slate-600 mt-1">
-                  NIM: <strong class="font-mono text-slate-800">${escapeHtml(m.nim || m.id)}</strong>
-                  ${m.prodi ? `• ${escapeHtml(m.prodi)}` : ""}
-                  ${m.fakultas ? `• Fakultas ${escapeHtml(m.fakultas)}` : ""}
-                </p>
-                ${m.nomorSertifikat ? `<p class="text-xs text-slate-500 mt-1">No. Sertifikat: <span class="font-mono">${escapeHtml(m.nomorSertifikat)}</span></p>` : ""}
-              </div>
-              <div class="shrink-0">${statusBadge}</div>
-            </div>
-
-            <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-2 mt-4">
-              ${sesiGrid}
-            </div>
-            ${actionArea}
-          </article>
-        `;
-      }).join("");
-
-      window.__lastMatchedMap = Object.fromEntries(items.map(i => [i.id, i]));
     }
 
     function escapeHtml(str) {
@@ -222,6 +274,92 @@
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;")
         .replaceAll('"', "&quot;");
+    }
+
+    function renderResults(items) {
+      const resultsEl = document.getElementById("results");
+      resultsEl.scrollTop = 0;
+
+      if (!items.length) {
+        resultsEl.innerHTML = `
+          <div class="h-full min-h-[160px] flex items-center justify-center">
+            <div class="bg-amber-50 border border-amber-200 text-amber-800 px-5 py-4 rounded-xl text-center text-xs sm:text-sm">
+              Data tidak ditemukan. Periksa kembali NIM atau ejaan nama.
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const infoBar = items.length > 1
+        ? `<div class="text-[11px] text-slate-500 flex items-center justify-between px-1">
+             <span>Ditemukan <strong>${items.length}</strong> data. Gulir ke bawah untuk melihat lainnya.</span>
+           </div>`
+        : "";
+
+      resultsEl.innerHTML = infoBar + items.map(m => {
+        const { sesi, hadirCount, pengelola, eligible } = hitungRekap(m);
+        const peranLabel = m.peran || "Peserta";
+        const statusBadge = eligible
+          ? `<span class="inline-block px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-emerald-100 text-emerald-800">Berhak Sertifikat (${pengelola ? "Pengelola/Panitia" : hadirCount + "/12 Sesi"})</span>`
+          : `<span class="inline-block px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-rose-100 text-rose-800">Belum Memenuhi Syarat (${hadirCount}/12 Sesi, min. 8)</span>`;
+
+        const sesiGrid = sesi.map(s => {
+          const badgeClass = s.hadir
+            ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+            : "bg-slate-50 border-slate-200 text-slate-400";
+          return `
+            <div class="border ${badgeClass} rounded-xl p-1.5 sm:p-2 text-center">
+              <div class="text-[10px] font-medium opacity-75">SESI ${s.sesi}</div>
+              <div class="text-[11px] sm:text-xs font-bold mt-0.5 truncate">${escapeHtml(s.nilai)}</div>
+            </div>
+          `;
+        }).join("");
+
+        const actionArea = eligible
+          ? `
+            <div class="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 mt-3.5 pt-3.5 border-t border-slate-100">
+              <button onclick="window.downloadCert('${m.id}', 'png')" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#9e1b1b] hover:bg-[#7a1111] text-white text-xs sm:text-sm font-semibold transition cursor-pointer">
+                Download PNG (A4 Landscape)
+              </button>
+              <button onclick="window.downloadCert('${m.id}', 'pdf')" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-semibold transition cursor-pointer">
+                Download PDF (A4 Landscape)
+              </button>
+            </div>
+          `
+          : `
+            <div class="mt-3 pt-3 border-t border-slate-100 text-[11px] sm:text-xs text-slate-500">
+              Tombol unduh sertifikat aktif otomatis jika kehadiran minimal <strong>8 dari 12 sesi</strong> (atau berstatus Pengelola/Panitia).
+            </div>
+          `;
+
+        return `
+          <article class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <h2 class="text-base sm:text-lg font-bold text-slate-900 break-words">${escapeHtml(m.nama || "-")}</h2>
+                  <span class="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">${escapeHtml(peranLabel)}</span>
+                </div>
+                <p class="text-xs sm:text-sm text-slate-600 mt-1 break-words">
+                  NIM: <strong class="font-mono text-slate-800">${escapeHtml(m.nim || m.id)}</strong>
+                  ${m.prodi ? ` • ${escapeHtml(m.prodi)}` : ""}
+                  ${m.fakultas ? ` • Fakultas ${escapeHtml(m.fakultas)}` : ""}
+                </p>
+                ${m.nomorSertifikat ? `<p class="text-[11px] text-slate-500 mt-0.5 break-all">No. Sertifikat: <span class="font-mono">${escapeHtml(m.nomorSertifikat)}</span></p>` : ""}
+              </div>
+              <div class="shrink-0 mt-1 sm:mt-0">${statusBadge}</div>
+            </div>
+
+            <div class="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-12 gap-1.5 sm:gap-2 mt-3.5">
+              ${sesiGrid}
+            </div>
+            ${actionArea}
+          </article>
+        `;
+      }).join("");
+
+      window.__lastMatchedMap = Object.fromEntries(items.map(i => [i.id, i]));
     }
 
     function loadImage(src) {
@@ -250,7 +388,7 @@
       ctx.fillStyle = "#fffdf8";
       ctx.fillRect(0, 0, W, H);
 
-      ctx.strokeStyle = "#065f46";
+      ctx.strokeStyle = "#9e1b1b";
       ctx.lineWidth = 18;
       ctx.strokeRect(42, 42, W - 84, H - 84);
 
@@ -272,7 +410,7 @@
       ctx.fillText("\"Cerdas Mencerahkan\"", W * 0.5, H * 0.86);
     }
 
-    // Kanvas A4 Landscape 2000 x 1414 px (skala 1:1 dengan Live Preview di Admin)
+    // Kanvas A4 Landscape 2000 x 1414 px (skala 1:1 dengan pengaturan admin)
     async function generateCertificateCanvas(m) {
       const W = 2000;
       const H = 1414;
@@ -350,10 +488,11 @@
       if (!m) return;
       const { eligible } = hitungRekap(m);
       if (!eligible) {
-        alert("Maaf, data ini belum memenuhi syarat untuk mengunduh sertifikat.");
+        showToast("Maaf, data ini belum memenuhi syarat untuk mengunduh sertifikat.");
         return;
       }
 
+      showToast("Menyiapkan sertifikat A4 Landscape...");
       const canvas = await generateCertificateCanvas(m);
       const safeName = String(m.nama || id).replace(/[^a-zA-Z0-9_-]/g, "_");
       const filename = `Sertifikat_PENCERAH_${safeName}`;
@@ -366,12 +505,14 @@
         document.body.appendChild(a);
         a.click();
         a.remove();
+        showToast("Sertifikat PNG berhasil diunduh.");
       } else if (format === "pdf") {
         const { jsPDF } = window.jspdf;
         const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
         const imgData = canvas.toDataURL("image/png");
         pdf.addImage(imgData, "PNG", 0, 0, 297, 210);
         pdf.save(`${filename}.pdf`);
+        showToast("Sertifikat PDF berhasil diunduh.");
       }
     };
 
@@ -384,44 +525,5 @@
       });
     });
   </script>
-</head>
-<body class="bg-slate-50 text-slate-900 min-h-screen">
-  <header class="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-800 text-white py-10 px-4 shadow">
-    <div class="max-w-5xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-      <div>
-        <span class="inline-block text-xs uppercase tracking-widest bg-emerald-700/70 border border-emerald-500/40 px-3 py-1 rounded-full mb-2">
-          Rekap Kehadiran 12 Sesi
-        </span>
-        <h1 class="text-3xl md:text-4xl font-extrabold tracking-tight">PENCERAH</h1>
-        <p class="text-emerald-100 text-sm md:text-base mt-1">
-          Pengajian Cendekiawan dan Ruhani Mahasiswa — <em class="text-amber-200 font-medium">"Cerdas Mencerahkan"</em>
-        </p>
-      </div>
-      <a href="admin.html" class="self-start md:self-auto px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-sm font-medium transition">
-        Dashboard Admin →
-      </a>
-    </div>
-  </header>
-
-  <main class="max-w-5xl mx-auto px-4 py-8">
-    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6 mb-6">
-      <label for="searchInput" class="block text-sm font-semibold text-slate-700 mb-2">
-        Cari Berdasarkan NIM Lengkap atau Potongan Nama
-      </label>
-      <input
-        id="searchInput"
-        type="text"
-        placeholder="Contoh: 202510110110002 atau Gina Linggan..."
-        class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-600 text-base"
-      />
-      <p id="portalSubtitleText" class="text-xs text-slate-500 mt-2">
-        Masukkan Nomor Induk Mahasiswa (NIM) atau beberapa karakter nama Anda di bawah ini untuk mengecek status kelayakan, melihat rekap kehadiran 12 sesi, dan mengunduh sertifikat resmi A4 Landscape.
-      </p>
-    </div>
-
-    <div id="results" class="space-y-4">
-      <p class="text-center text-slate-500 py-8">Ketik NIM lengkap atau potongan nama untuk melihat rekap 12 sesi.</p>
-    </div>
-  </main>
 </body>
 </html>
