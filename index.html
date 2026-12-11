@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PENCERAH — Cek Kehadiran & Sertifikat</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+  <!-- Header Identitas Kegiatan -->
+  <header class="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-800 text-white py-10 px-4 shadow-md">
+    <div class="max-w-5xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div>
+        <span class="inline-block text-xs uppercase tracking-widest bg-emerald-700/70 border border-emerald-500/40 px-3 py-1 rounded-full mb-2">
+          Rekap Kehadiran 12 Sesi
+        </span>
+        <h1 class="text-3xl md:text-4xl font-extrabold tracking-tight">PENCERAH</h1>
+        <p class="text-emerald-100 text-sm md:text-base mt-1">
+          Pengajian Cendekiawan dan Ruhani Mahasiswa — <em class="font-medium text-amber-200">"Cerdas Mencerahkan"</em>
+        </p>
+      </div>
+      <a href="admin.html" class="self-start md:self-auto px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-sm font-medium transition">
+        Dashboard Admin →
+      </a>
+    </div>
+  </header>
+
+  <!-- Konten Utama -->
+  <main class="max-w-5xl w-full mx-auto px-4 py-8 flex-1">
+    <!-- Kotak Pencarian -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6 mb-6">
+      <label for="searchInput" class="block text-sm font-semibold text-slate-700 mb-2">
+        Cari Berdasarkan NIM Lengkap atau Potongan Nama
+      </label>
+      <input
+        id="searchInput"
+        type="text"
+        placeholder="Contoh: 202510110110002 atau Gina Linggan..."
+        class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-600 text-base"
+      />
+      <p class="text-xs text-slate-500 mt-2">
+        Kehadiran dihitung jika tercatat <strong>ZOOM</strong> atau <strong>YouTube</strong>. Minimal <strong>8 sesi</strong> untuk peserta (atau otomatis untuk <strong>Pengelola / Panitia</strong>) agar dapat mengunduh sertifikat ukuran <strong>A4 Landscape</strong>.
+      </p>
+    </div>
+
+    <!-- Hasil Pencarian -->
+    <div id="results" class="space-y-4">
+      <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center text-slate-500 text-sm">
+        Ketik NIM lengkap atau beberapa karakter nama pada kolom di atas untuk menampilkan rekapan 12 sesi.
+      </div>
+    </div>
+  </main>
+
+  <!-- Message Box Pengganti alert() -->
+  <div id="toastBox" class="hidden fixed bottom-5 right-5 max-w-sm bg-slate-900 text-white text-sm px-4 py-3 rounded-xl shadow-lg z-50"></div>
+
+  <footer class="text-center text-xs text-slate-400 py-6">
+    PENCERAH — Pengajian Cendekiawan dan Ruhani Mahasiswa • "Cerdas Mencerahkan"
+  </footer>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getFirestore, collection, query, where, getDocs, doc, getDoc, limit
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // GANTI DENGAN KONFIGURASI FIREBASE PROJECT KAMU
+    const FIREBASE_CONFIG = {
+	apiKey: "AIzaSyALOhnbLh1kaqF2yCiaRoYum_cJr-xn1hc",
+	authDomain: "pencerah-2026.firebaseapp.com",
+	projectId: "pencerah-2026",
+	storageBucket: "pencerah-2026.firebasestorage.app",
+	messagingSenderId: "1013970991038",
+	appId: "1:1013970991038:web:ee2428439282817c4febef",
+    };
+
+    const app = initializeApp(FIREBASE_CONFIG);
+    const db = getFirestore(app);
+
+    const DEFAULT_SETTINGS = {
+      templateUrl: "",
+      titleText: "SERTIFIKAT PENGHARGAAN",
+      subtitleText: "PENCERAH — Pengajian Cendekiawan dan Ruhani Mahasiswa",
+      taglineText: "Cerdas Mencerahkan",
+      showNomor: true,
+      showNama: true,
+      showNim: true,
+      showProdi: true,
+      showFakultas: true,
+      showPeran: true,
+      pos: {
+        nomor: { x: 0.5, y: 0.24, size: 28, color: "#334155" },
+        nama: { x: 0.5, y: 0.44, size: 78, color: "#0f172a" },
+        detail: { x: 0.5, y: 0.56, size: 34, color: "#1e293b" },
+        peran: { x: 0.5, y: 0.65, size: 38, color: "#047857" }
+      }
+    };
+
+    let certSettings = { ...DEFAULT_SETTINGS };
+    let cachedMahasiswa = null;
+    let searchTimer = null;
+
+    function showToast(msg) {
+      const box = document.getElementById("toastBox");
+      box.textContent = msg;
+      box.classList.remove("hidden");
+      clearTimeout(box._timer);
+      box._timer = setTimeout(() => box.classList.add("hidden"), 3500);
+    }
+
+    async function loadCertSettings() {
+      try {
+        const snap = await getDoc(doc(db, "settings", "certificate"));
+        if (snap.exists()) {
+          certSettings = {
+            ...DEFAULT_SETTINGS,
+            ...snap.data(),
+            pos: { ...DEFAULT_SETTINGS.pos, ...(snap.data().pos || {}) }
+          };
+        }
+      } catch (err) {
+        console.warn("Menggunakan pengaturan sertifikat default:", err);
+      }
+    }
+
+    function isHadir(val) {
+      if (!val) return false;
+      const v = String(val).trim().toLowerCase();
+      return v === "zoom" || v === "youtube";
+    }
+
+    function isPengelola(peran) {
+      if (!peran) return false;
+      const p = String(peran).trim().toLowerCase();
+      return p.includes("pengelola") || p.includes("panitia");
+    }
+
+    function hitungRekap(data) {
+      const sesi = [];
+      let hadirCount = 0;
+      for (let i = 1; i <= 12; i++) {
+        const raw = data[`sesi${i}`] ?? "-";
+        const clean = String(raw).trim() || "-";
+        const hadir = isHadir(clean);
+        if (hadir) hadirCount++;
+        sesi.push({ sesi: i, nilai: clean, hadir });
+      }
+      const pengelola = isPengelola(data.peran);
+      const eligible = pengelola || hadirCount >= 8;
+      return { sesi, hadirCount, pengelola, eligible };
+    }
+
+    async function getAllCached() {
+      if (cachedMahasiswa) return cachedMahasiswa;
+      const q = query(collection(db, "mahasiswa"), limit(1500));
+      const snap = await getDocs(q);
+      cachedMahasiswa = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      return cachedMahasiswa;
+    }
+
+    async function cariMahasiswa(keyword) {
+      const term = keyword.trim();
+      const resultsEl = document.getElementById("results");
+      if (!term) {
+        resultsEl.innerHTML = `<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center text-slate-500 text-sm">Ketik NIM lengkap atau beberapa karakter nama pada kolom di atas untuk menampilkan rekapan 12 sesi.</div>`;
+        return;
+      }
+
+      resultsEl.innerHTML = `<div class="text-center text-emerald-700 py-8 text-sm font-medium">Mencari data...</div>`;
+
+      try {
+        let matched = [];
+        // Jika NIM lengkap (angka >= 6 digit), ambil dokumen langsung (hemat 1 read)
+        if (/^\d{6,}$/.test(term)) {
+          const directSnap = await getDoc(doc(db, "mahasiswa", term));
+          if (directSnap.exists()) {
+            matched = [{ id: directSnap.id, ...directSnap.data() }];
+          }
+        }
+
+        if (matched.length === 0) {
+          if (/^\d+$/.test(term)) {
+            const qNim = query(
+              collection(db, "mahasiswa"),
+              where("nim", ">=", term),
+              where("nim", "<=", term + "\uf8ff"),
+              limit(20)
+            );
+            const snap = await getDocs(qNim);
+            matched = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          } else {
+            const all = await getAllCached();
+            const lower = term.toLowerCase();
+            matched = all.filter(item =>
+              String(item.nama || "").toLowerCase().includes(lower) ||
+              String(item.nim || "").toLowerCase().includes(lower)
+            ).slice(0, 25);
+          }
+        }
+
+        renderResults(matched);
+      } catch (err) {
+        console.error(err);
+        resultsEl.innerHTML = `<div class="bg-rose-50 border border-rose-200 text-rose-700 p-4 rounded-xl text-sm">Gagal memuat data dari database. Pastikan konfigurasi Firebase sudah benar.</div>`;
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function renderResults(items) {
+      const resultsEl = document.getElementById("results");
+      if (!items.length) {
+        resultsEl.innerHTML = `<div class="bg-amber-50 border border-amber-200 text-amber-800 p-5 rounded-xl text-center text-sm">Data tidak ditemukan. Periksa kembali NIM atau ejaan nama.</div>`;
+        return;
+      }
+
+      resultsEl.innerHTML = items.map(m => {
+        const { sesi, hadirCount, pengelola, eligible } = hitungRekap(m);
+        const peranLabel = m.peran || "Peserta";
+        const statusBadge = eligible
+          ? `<span class="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Berhak Sertifikat (${pengelola ? "Pengelola/Panitia" : hadirCount + "/12 Sesi"})</span>`
+          : `<span class="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">Belum Memenuhi Syarat (${hadirCount}/12 Sesi, min. 8)</span>`;
+
+        const sesiGrid = sesi.map(s => {
+          const badgeClass = s.hadir
+            ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+            : "bg-slate-50 border-slate-200 text-slate-400";
+          return `
+            <div class="border ${badgeClass} rounded-xl p-2.5 text-center">
+              <div class="text-[11px] font-medium opacity-75">SESI ${s.sesi}</div>
+              <div class="text-xs font-bold mt-0.5">${escapeHtml(s.nilai)}</div>
+            </div>
+          `;
+        }).join("");
+
+        const actionArea = eligible
+          ? `
+            <div class="flex flex-wrap items-center gap-2.5 mt-4 pt-4 border-t border-slate-100">
+              <button onclick="window.downloadCert('${m.id}', 'png')" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition cursor-pointer">
+                Download PNG (A4 Landscape)
+              </button>
+              <button onclick="window.downloadCert('${m.id}', 'pdf')" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium transition cursor-pointer">
+                Download PDF (A4 Landscape)
+              </button>
+            </div>
+          `
+          : `
+            <div class="mt-4 pt-4 border-t border-slate-100 text-xs text-slate-500">
+              Tombol unduh sertifikat otomatis muncul jika kehadiran peserta minimal <strong>8 dari 12 sesi</strong> (atau berstatus Pengelola/Panitia).
+            </div>
+          `;
+
+        return `
+          <article class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6">
+            <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="text-lg font-bold text-slate-900">${escapeHtml(m.nama || "-")}</h2>
+                  <span class="text-xs px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-medium">${escapeHtml(peranLabel)}</span>
+                </div>
+                <p class="text-sm text-slate-600 mt-1">
+                  NIM: <strong class="font-mono text-slate-800">${escapeHtml(m.nim || m.id)}</strong>
+                  ${m.prodi ? ` • ${escapeHtml(m.prodi)}` : ""}
+                  ${m.fakultas ? ` • Fakultas ${escapeHtml(m.fakultas)}` : ""}
+                </p>
+                ${m.nomorSertifikat ? `<p class="text-xs text-slate-500 mt-1">No. Sertifikat: <span class="font-mono">${escapeHtml(m.nomorSertifikat)}</span></p>` : ""}
+              </div>
+              <div class="shrink-0">${statusBadge}</div>
+            </div>
+
+            <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-2 mt-4">
+              ${sesiGrid}
+            </div>
+            ${actionArea}
+          </article>
+        `;
+      }).join("");
+
+      window.__lastMatchedMap = Object.fromEntries(items.map(i => [i.id, i]));
+    }
+
+    function loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+      });
+    }
+
+    function drawDefaultBackground(ctx, W, H) {
+      ctx.fillStyle = "#fffdf7";
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = "#047857";
+      ctx.lineWidth = 28;
+      ctx.strokeRect(70, 70, W - 140, H - 140);
+
+      ctx.strokeStyle = "#d97706";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(105, 105, W - 210, H - 210);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#065f46";
+      ctx.font = "bold 72px Georgia, serif";
+      ctx.fillText(certSettings.titleText || "SERTIFIKAT PENGHARGAAN", W * 0.5, H * 0.16);
+
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "bold 40px sans-serif";
+      ctx.fillText(certSettings.subtitleText || "PENCERAH — Pengajian Cendekiawan dan Ruhani Mahasiswa", W * 0.5, H * 0.33);
+
+      ctx.fillStyle = "#b45309";
+      ctx.font = "italic 34px Georgia, serif";
+      ctx.fillText(`"${certSettings.taglineText || "Cerdas Mencerahkan"}"`, W * 0.5, H * 0.78);
+    }
+
+    // Render Canvas A4 Landscape (3508 x 2480 px @ 300 DPI)
+    async function generateCertificateCanvas(m) {
+      const W = 3508;
+      const H = 2480;
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext("2d");
+
+      if (certSettings.templateUrl) {
+        try {
+          const bg = await loadImage(certSettings.templateUrl);
+          ctx.drawImage(bg, 0, 0, W, H);
+        } catch {
+          drawDefaultBackground(ctx, W, H);
+        }
+      } else {
+        drawDefaultBackground(ctx, W, H);
+      }
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      if (certSettings.showNomor && m.nomorSertifikat) {
+        const p = certSettings.pos.nomor;
+        ctx.font = `600 ${p.size}px 'Courier New', monospace`;
+        ctx.fillStyle = p.color;
+        ctx.fillText(`Nomor: ${m.nomorSertifikat}`, W * p.x, H * p.y);
+      }
+
+      if (certSettings.showNama && m.nama) {
+        const p = certSettings.pos.nama;
+        ctx.font = `bold ${p.size}px Georgia, serif`;
+        ctx.fillStyle = p.color;
+        ctx.fillText(String(m.nama).toUpperCase(), W * p.x, H * p.y);
+      }
+
+      const detailParts = [];
+      if (certSettings.showNim && (m.nim || m.id)) detailParts.push(`NIM: ${m.nim || m.id}`);
+      if (certSettings.showProdi && m.prodi) detailParts.push(m.prodi);
+      if (certSettings.showFakultas && m.fakultas) detailParts.push(`Fakultas ${m.fakultas}`);
+
+      if (detailParts.length > 0) {
+        const p = certSettings.pos.detail;
+        ctx.font = `500 ${p.size}px sans-serif`;
+        ctx.fillStyle = p.color;
+        ctx.fillText(detailParts.join("  |  "), W * p.x, H * p.y);
+      }
+
+      if (certSettings.showPeran) {
+        const p = certSettings.pos.peran;
+        const peranText = m.peran ? `Sebagai: ${m.peran}` : "Sebagai: Peserta";
+        ctx.font = `bold ${p.size}px sans-serif`;
+        ctx.fillStyle = p.color;
+        ctx.fillText(peranText, W * p.x, H * p.y);
+      }
+
+      return canvas;
+    }
+
+    window.downloadCert = async function(id, format) {
+      const m = window.__lastMatchedMap?.[id];
+      if (!m) return;
+      const { eligible } = hitungRekap(m);
+      if (!eligible) {
+        showToast("Maaf, data ini belum memenuhi syarat untuk mengunduh sertifikat.");
+        return;
+      }
+
+      showToast("Menyiapkan sertifikat A4 Landscape...");
+      const canvas = await generateCertificateCanvas(m);
+      const safeName = String(m.nama || id).replace(/[^a-zA-Z0-9_-]/g, "_");
+      const filename = `Sertifikat_PENCERAH_${safeName}`;
+
+      if (format === "png") {
+        const url = canvas.toDataURL("image/png");
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${filename}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast("Sertifikat PNG berhasil diunduh.");
+      } else if (format === "pdf") {
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+        const imgData = canvas.toDataURL("image/png");
+        pdf.addImage(imgData, "PNG", 0, 0, 297, 210);
+        pdf.save(`${filename}.pdf`);
+        showToast("Sertifikat PDF berhasil diunduh.");
+      }
+    };
+
+    window.addEventListener("DOMContentLoaded", async () => {
+      await loadCertSettings();
+      const input = document.getElementById("searchInput");
+      input.addEventListener("input", (e) => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => cariMahasiswa(e.target.value), 300);
+      });
+    });
+  </script>
+</body>
+</html>
